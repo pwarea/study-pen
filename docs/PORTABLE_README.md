@@ -1,4 +1,4 @@
-# Study Pen 0.2.2 — portable user guide
+# Study Pen 0.2.3 - portable user guide
 
 Study Pen is a small native Windows screen annotation app. This package supports Windows 10 and Windows 11 on x86-64 computers. macOS, Linux and native ARM64 builds are not included.
 
@@ -24,7 +24,7 @@ Mouse and pen share one switch by default. Enable **Separate Mouse and Pen** in 
 
 Add **Shapes** and **Fill shapes** in **Settings → Toolbar**. Click Shapes to choose **Rectangle**, **Ellipse**, **Line**, **Arrow** or **Triangle**, then drag on the screen to draw with the selected color and pen width. The shape menu also supports normal Windows keyboard navigation.
 
-Choose Fill shapes and click inside a rectangle, ellipse or triangle to fill it with the primary color. This fills Study Pen shape objects; it does not fill areas of the underlying app or freehand outlines. The regular eraser removes parts of shapes, the object eraser removes the whole object, and Undo restores drawing, filling and erasing.
+Choose Fill shapes and click inside a rectangle, ellipse or triangle to fill it with the active color. This fills Study Pen shape objects; it does not fill areas of the underlying app or freehand outlines. The regular eraser removes parts of shapes, the object eraser removes the whole object, and Undo restores drawing, filling and erasing.
 
 ## Ruler
 
@@ -56,7 +56,7 @@ Tap the normal eraser shortcut to use the last size. Hold it for a moment and mo
 
 ## Colors
 
-Open the color panel from the toolbar. Choose the primary or secondary color, select a quick swatch or use the full color picker. You can type HEX or RGB values. The change-color shortcut swaps the two remembered colors.
+Open the color panel from the toolbar. Click **Primary** or **Secondary** to make that slot the current ink for the pen, shapes and Fill shapes. The selected slot is remembered after restarting. Quick swatches, the full picker and HEX or RGB edits change the active slot. The change-color shortcut switches between slots without moving either saved color value.
 
 ## Radial menu
 
@@ -69,7 +69,7 @@ First assign **Radial menu** in Settings → Shortcuts; it has no default key. T
 | Top | Select the object eraser |
 | Bottom | Open the color wheel |
 
-Hold over Colors briefly to open the color wheel and recenter the pointer. It offers 12 preset colors plus the primary and secondary color slots, with the current primary color highlighted. Move over a swatch and release to set the primary color. The secondary color stays as saved. After moving out toward a swatch, return to the center and hold briefly to go back to the tool menu. The center shows **Back** when this is available.
+Hold over Colors briefly to open the color wheel and recenter the pointer. It offers 12 preset colors plus the saved Primary and Secondary slots, with the current ink color highlighted. Release over Primary or Secondary to select that slot without changing its saved value. Release over a preset to change the active slot's color. After moving out toward a swatch, return to the center and hold briefly to go back to the tool menu. The center shows **Back** when this is available.
 
 Each hold applies at most one tool action or color on release. Release in the center, between sectors or beyond the wheel's outer tolerance to cancel, or press Esc while holding. The shortcut's main key closes the menu even if its modifier keys were released first. The pointer stays at its current position afterward.
 
@@ -103,7 +103,7 @@ If a release only offers a download, close Study Pen before replacing the execut
 
 ## Verify the download
 
-The release includes `SHA256SUMS-0.2.2.txt` for its ZIP archives. Compare your ZIP's SHA-256 using this PowerShell command.
+The release includes `SHA256SUMS-0.2.3.txt` for its ZIP archives. Compare your ZIP's SHA-256 using this PowerShell command.
 
 ```powershell
 Get-FileHash .\study-pen-windows-x86_64-portable.zip -Algorithm SHA256

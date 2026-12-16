@@ -197,7 +197,7 @@ pub struct UiState {
     pub primary: Color,
     pub secondary: Color,
     pub tab: usize,
-    pub editing_secondary: bool,
+    pub secondary_active: bool,
     /// Hue is measured in degrees; saturation and value are in 0..=1.
     pub hue: f32,
     pub saturation: f32,
@@ -228,7 +228,7 @@ pub struct ToolbarControls {
     pub theme: ToolbarTheme,
     pub interactive: bool,
     pub tool: Tool,
-    pub primary: Color,
+    pub active_color: Color,
     pub ruler_visible: bool,
     pub hover: Option<usize>,
     pub dark: bool,
@@ -718,7 +718,7 @@ pub fn toolbar_pixels(
             let swatch = PathBuilder::from_circle(12.0, 12.0, 5.7)?;
             pixmap.fill_path(
                 &swatch,
-                &icon_paint(state.primary),
+                &icon_paint(state.active_color),
                 FillRule::Winding,
                 transform,
                 None,
@@ -970,12 +970,27 @@ pub unsafe fn paint_panel(dc: HDC, scale: f32, state: &UiState, material: Option
     }
 }
 
+const COLOR_CARD_LEFT: [i32; 2] = [24, 240];
+const COLOR_CARD_TOP: i32 = 124;
+const COLOR_CARD_WIDTH: i32 = 196;
+const COLOR_CARD_HEIGHT: i32 = 56;
+
+pub fn color_slot_at(x: i32, y: i32) -> Option<bool> {
+    if !(COLOR_CARD_TOP..COLOR_CARD_TOP + COLOR_CARD_HEIGHT).contains(&y) {
+        return None;
+    }
+    COLOR_CARD_LEFT
+        .iter()
+        .position(|&left| (left..left + COLOR_CARD_WIDTH).contains(&x))
+        .map(|index| index == 1)
+}
+
 fn swatch(p: &Painter<'_>, x: f32, label: &str, color: Color, selected: bool) {
     p.rounded(
         x,
-        124.0,
-        196.0,
-        56.0,
+        COLOR_CARD_TOP as f32,
+        COLOR_CARD_WIDTH as f32,
+        COLOR_CARD_HEIGHT as f32,
         9.0,
         SURFACE,
         if selected { ACCENT } else { BORDER },
@@ -1054,13 +1069,19 @@ impl ColorGradients {
 }
 
 fn colors(p: &Painter<'_>, state: &UiState) {
-    swatch(p, 24.0, "PRIMARY", state.primary, !state.editing_secondary);
     swatch(
         p,
-        240.0,
+        COLOR_CARD_LEFT[0] as f32,
+        "PRIMARY",
+        state.primary,
+        !state.secondary_active,
+    );
+    swatch(
+        p,
+        COLOR_CARD_LEFT[1] as f32,
         "SECONDARY",
         state.secondary,
-        state.editing_secondary,
+        state.secondary_active,
     );
     let hue = hsv_to_rgb(state.hue, 1.0, 1.0);
     COLOR_GRADIENTS.with(|cache| cache.borrow_mut().paint(p, hue));
@@ -1080,7 +1101,7 @@ fn colors(p: &Painter<'_>, state: &UiState) {
         p.rounded(x, 448.0, width, 32.0, 5.0, SURFACE, BORDER);
     }
     p.label("QUICK COLORS", 24.0, 491.0, 300.0, 2, MUTED);
-    let current = if state.editing_secondary {
+    let current = if state.secondary_active {
         state.secondary
     } else {
         state.primary
@@ -1120,7 +1141,7 @@ fn shortcuts(p: &Painter<'_>, state: &UiState) {
         "Erase an entire stroke",
         "Undo the last gesture",
         "Hold and move to resize",
-        "Swap primary and secondary",
+        "Switch between saved colors",
         "Works while the toolbar is hidden",
         "Save settings and close",
         "Hold to choose a tool or color",
@@ -1343,7 +1364,7 @@ mod tests {
             theme: ToolbarTheme::LiquidGlass,
             interactive: true,
             tool: Tool::Eraser,
-            primary: Color::rgb(99, 102, 241),
+            active_color: Color::rgb(99, 102, 241),
             ruler_visible: false,
             hover: Some(7),
             dark,
@@ -1505,14 +1526,31 @@ mod tests {
     }
 
     #[test]
-    fn near_black_primary_swatch_keeps_its_opaque_color_and_alpha() {
+    fn color_cards_select_the_drawn_slot_only_within_their_visible_bounds() {
+        for y in [124, 152, 179] {
+            for x in [24, 122, 219] {
+                assert_eq!(color_slot_at(x, y), Some(false));
+            }
+            for x in [240, 338, 435] {
+                assert_eq!(color_slot_at(x, y), Some(true));
+            }
+            for x in [23, 220, 230, 239, 436] {
+                assert_eq!(color_slot_at(x, y), None);
+            }
+        }
+        assert_eq!(color_slot_at(122, 123), None);
+        assert_eq!(color_slot_at(338, 180), None);
+    }
+
+    #[test]
+    fn near_black_active_swatch_keeps_its_opaque_color_and_alpha() {
         for layout in [ToolbarLayout::Horizontal, ToolbarLayout::Vertical] {
             let geometry = ToolbarGeometry::default_for(layout);
             for scale in [1.0, 1.25, 1.5, 2.0] {
                 let (width, height) = geometry.size();
                 let physical = |dip: i32| (dip as f32 * scale).round() as usize;
                 let mut state = toolbar_state(layout, false);
-                state.primary = Color::rgb(1, 2, 3);
+                state.active_color = Color::rgb(1, 2, 3);
                 let pixels = toolbar_pixels(
                     physical(width) as u32,
                     physical(height) as u32,

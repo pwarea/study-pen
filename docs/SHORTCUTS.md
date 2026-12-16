@@ -9,7 +9,7 @@ Study Pen uses function-key shortcuts with three modifiers for its eight existin
 | Object eraser | Ctrl + Alt + Shift + F3 |
 | Undo | Ctrl + Alt + Shift + F4 |
 | Normal eraser / hold to resize | Ctrl + Alt + Shift + F5 |
-| Swap primary and secondary colors | Ctrl + Alt + Shift + F6 |
+| Switch active Primary / Secondary slot | Ctrl + Alt + Shift + F6 |
 | Hide / show toolbar | Ctrl + Alt + Shift + F7 |
 | Exit Study Pen | Ctrl + Alt + Shift + F8 |
 | Radial menu | Unassigned |

@@ -119,7 +119,7 @@ struct Optic {
 struct GlyphKey {
     geometry: ToolbarGeometry,
     scale: f32,
-    primary: Color,
+    active_color: Color,
     dark: bool,
     theme: ToolbarTheme,
     pointer_is_mouse: Option<bool>,
@@ -130,7 +130,7 @@ impl GlyphKey {
         Self {
             geometry: controls.geometry,
             scale,
-            primary: controls.primary,
+            active_color: controls.active_color,
             dark: controls.dark,
             theme: controls.theme,
             pointer_is_mouse: controls
@@ -897,7 +897,7 @@ mod tests {
             theme: ToolbarTheme::LiquidGlass,
             interactive: false,
             tool: Tool::Pen,
-            primary: Color::rgb(16, 32, 48),
+            active_color: Color::rgb(16, 32, 48),
             hover: None,
             dark: false,
             ruler_visible: false,
@@ -909,7 +909,7 @@ mod tests {
         changed.interactive = true;
         assert!(key == GlyphKey::new(1.0, &changed));
         assert!(key != GlyphKey::new(1.5, &changed));
-        changed.primary = Color::rgb(255, 255, 255);
+        changed.active_color = Color::rgb(255, 255, 255);
         assert!(key != GlyphKey::new(1.0, &changed));
         changed = controls;
         changed.geometry = changed.geometry.with_layout(ToolbarLayout::Vertical);
@@ -934,7 +934,7 @@ mod tests {
             theme: ToolbarTheme::LiquidGlass,
             interactive: false,
             tool: Tool::Pen,
-            primary: Color::rgb(16, 32, 48),
+            active_color: Color::rgb(16, 32, 48),
             hover: None,
             dark: false,
             ruler_visible: false,
@@ -983,7 +983,7 @@ mod tests {
                     theme: ToolbarTheme::LiquidGlass,
                     interactive: false,
                     tool: Tool::Pen,
-                    primary: Color::rgb(99, 102, 241),
+                    active_color: Color::rgb(99, 102, 241),
                     hover: None,
                     dark: false,
                     ruler_visible: false,

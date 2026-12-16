@@ -442,7 +442,6 @@ struct App {
     cursor: HCURSOR,
     pen_pointer: PenPointer,
     tab: usize,
-    editing_secondary: bool,
     hsv: (f32, f32, f32),
     capturing: Option<usize>,
     pending_shortcut_release: Option<u32>,
@@ -678,7 +677,7 @@ unsafe fn run_instance() -> Result<(), String> {
         SendMessageW(edit, EM_SETLIMITTEXT, if index == 0 { 7 } else { 3 }, 0);
         edit
     });
-    let primary = Color::from_hex(&settings.primary_color).unwrap_or(Color::rgb(99, 102, 241));
+    let active_color = settings.active_color();
     let mut tray = Tray::new(toolbar)?;
     let ui_visible = settings.toolbar_visible || !tray.is_added();
     settings.toolbar_visible = ui_visible;
@@ -716,8 +715,7 @@ unsafe fn run_instance() -> Result<(), String> {
         cursor: ptr::null_mut(),
         pen_pointer: PenPointer::new(),
         tab: 0,
-        editing_secondary: false,
-        hsv: ui::rgb_to_hsv(primary),
+        hsv: ui::rgb_to_hsv(active_color),
         capturing: None,
         pending_shortcut_release: None,
         hotkey_errors: std::array::from_fn(|_| None),
@@ -907,19 +905,12 @@ impl App {
     fn secondary(&self) -> Color {
         Color::from_hex(&self.settings.secondary_color).unwrap_or_default()
     }
-    fn edited_color(&self) -> Color {
-        if self.editing_secondary {
-            self.secondary()
-        } else {
-            self.primary()
-        }
-    }
     fn ui_state(&self) -> UiState {
         UiState {
             primary: self.primary(),
             secondary: self.secondary(),
             tab: self.tab,
-            editing_secondary: self.editing_secondary,
+            secondary_active: self.settings.secondary_active,
             hue: self.hsv.0,
             saturation: self.hsv.1,
             value: self.hsv.2,
@@ -981,7 +972,7 @@ impl App {
             theme: self.settings.toolbar_theme,
             interactive: self.interactive,
             tool: self.tool,
-            primary: self.primary(),
+            active_color: self.settings.active_color(),
             ruler_visible: self.ruler.as_ref().is_some_and(Ruler::is_visible),
             hover: self.hover,
             dark: false,
@@ -1809,15 +1800,8 @@ impl App {
                 }
             }
             Action::SwapColor => {
-                self.finish_gesture();
-                std::mem::swap(
-                    &mut self.settings.primary_color,
-                    &mut self.settings.secondary_color,
-                );
-                self.hsv = ui::rgb_to_hsv(self.edited_color());
-                self.sync_edits(None);
-                self.save_later();
-                self.redraw_ui();
+                self.commit_edit();
+                self.select_color_slot(!self.settings.secondary_active);
             }
             Action::ToggleUi => self.set_ui_visible(!self.ui_visible),
             Action::Quit => self.request_quit(),
@@ -1891,6 +1875,7 @@ impl App {
                 back_available: false,
                 primary: self.primary(),
                 secondary: self.secondary(),
+                secondary_active: self.settings.secondary_active,
                 interactive: self.interactive,
                 tool: self.tool,
             },
@@ -2048,13 +2033,9 @@ impl App {
                 self.render(None);
             }
             Some(radial::Selection::ObjectEraser) => self.select_tool(Tool::ObjectEraser, true),
-            Some(radial::Selection::Color(color)) => {
-                self.settings.primary_color = color.to_hex();
-                self.hsv = ui::rgb_to_hsv(self.edited_color());
-                self.sync_edits(None);
-                self.save_later();
-                self.redraw_ui();
-            }
+            Some(radial::Selection::Primary) => self.select_color_slot(false),
+            Some(radial::Selection::Secondary) => self.select_color_slot(true),
+            Some(radial::Selection::Color(color)) => self.set_color(color, false, None),
             None => {}
         }
     }
@@ -2217,8 +2198,9 @@ impl App {
         }
         self.finish_gesture();
         let raw = Point::new(x as f32, y as f32);
+        let color = self.settings.active_color();
         if self.tool == Tool::Fill {
-            if let Some(bounds) = self.ink.fill_at(raw, self.primary()) {
+            if let Some(bounds) = self.ink.fill_at(raw, color) {
                 self.render(Some(ink_dirty_rect(bounds)));
             }
             return;
@@ -2266,10 +2248,9 @@ impl App {
             None
         };
         if self.tool == Tool::Shape {
-            self.ink
-                .begin_shape(point, self.shape_kind, self.primary(), width);
+            self.ink.begin_shape(point, self.shape_kind, color, width);
         } else {
-            self.ink.begin(point, self.tool, self.primary(), width);
+            self.ink.begin(point, self.tool, color, width);
         }
         self.last_point = Some(point);
         if self.tool == Tool::ObjectEraser {
@@ -2421,7 +2402,7 @@ impl App {
         self.stop_hold();
         self.cancel_capture();
         self.tab = tab;
-        self.hsv = ui::rgb_to_hsv(self.edited_color());
+        self.hsv = ui::rgb_to_hsv(self.settings.active_color());
         self.sync_edits(None);
         self.show_edits();
         self.place_panel();
@@ -2576,7 +2557,7 @@ impl App {
     }
 
     unsafe fn sync_edits(&mut self, skip: Option<usize>) {
-        let color = self.edited_color();
+        let color = self.settings.active_color();
         let values = [
             color.to_hex(),
             color.r.to_string(),
@@ -2605,12 +2586,20 @@ impl App {
         }
     }
 
-    unsafe fn set_color(&mut self, color: Color, preserve_hsv: bool, skip: Option<usize>) {
-        if self.editing_secondary {
-            self.settings.secondary_color = color.to_hex();
-        } else {
-            self.settings.primary_color = color.to_hex();
+    unsafe fn select_color_slot(&mut self, secondary: bool) {
+        if self.settings.secondary_active == secondary {
+            return;
         }
+        self.finish_gesture();
+        self.settings.secondary_active = secondary;
+        self.hsv = ui::rgb_to_hsv(self.settings.active_color());
+        self.sync_edits(None);
+        self.save_later();
+        self.redraw_ui();
+    }
+
+    unsafe fn set_color(&mut self, color: Color, preserve_hsv: bool, skip: Option<usize>) {
+        self.settings.set_active_color(color);
         if !preserve_hsv {
             self.hsv = ui::rgb_to_hsv(color);
         }
@@ -2635,7 +2624,7 @@ impl App {
             }
         } else {
             text.parse::<u8>().ok().map(|value| {
-                let mut color = self.edited_color();
+                let mut color = self.settings.active_color();
                 match index {
                     1 => color.r = value,
                     2 => color.g = value,
@@ -2834,11 +2823,8 @@ impl App {
         }
         match self.tab {
             0 => {
-                if (124..180).contains(&y) && (24..436).contains(&x) {
-                    self.editing_secondary = x >= 230;
-                    self.hsv = ui::rgb_to_hsv(self.edited_color());
-                    self.sync_edits(None);
-                    self.redraw_ui();
+                if let Some(secondary) = ui::color_slot_at(x, y) {
+                    self.select_color_slot(secondary);
                 } else if (24..436).contains(&x) && (202..372).contains(&y) {
                     self.panel_drag = Some(PanelDrag::SaturationValue);
                 } else if (24..436).contains(&x) && (382..412).contains(&y) {

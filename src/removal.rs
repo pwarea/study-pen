@@ -499,7 +499,7 @@ mod tests {
             static NEXT: AtomicUsize = AtomicUsize::new(0);
             loop {
                 let path = std::env::temp_dir().join(format!(
-                    "study-pen-removal-test-{}-{} İ & ['scope']",
+                    "study-pen-removal-test-{}-{} \u{2605} & ['scope']",
                     process::id(),
                     NEXT.fetch_add(1, Ordering::Relaxed)
                 ));

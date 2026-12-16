@@ -23,6 +23,8 @@ pub const COLOR_INNER_RADIUS: f32 = 60.0;
 pub const ACTION_RADIUS: f32 = 142.0;
 pub const COLOR_RADIUS: f32 = 148.0;
 pub const COLOR_COUNT: usize = 14;
+const PRIMARY_SLOT: usize = 12;
+const SECONDARY_SLOT: usize = 13;
 const OUTER_TOLERANCE: f32 = 14.0;
 const CENTER: f32 = SIZE_DIP as f32 * 0.5;
 const BG: Color = Color::rgb(23, 28, 32);
@@ -47,6 +49,7 @@ pub struct WheelState {
     pub back_available: bool,
     pub primary: Color,
     pub secondary: Color,
+    pub secondary_active: bool,
     pub interactive: bool,
     pub tool: Tool,
 }
@@ -56,6 +59,8 @@ pub enum Selection {
     TogglePen,
     Clear,
     ObjectEraser,
+    Primary,
+    Secondary,
     Color(Color),
 }
 
@@ -71,10 +76,11 @@ impl WheelState {
                 2 => Some(Selection::ObjectEraser),
                 _ => None,
             },
-            WheelStage::Colors => colors(self.primary, self.secondary)
-                .get(index)
-                .copied()
-                .map(Selection::Color),
+            WheelStage::Colors => match index {
+                PRIMARY_SLOT => Some(Selection::Primary),
+                SECONDARY_SLOT => Some(Selection::Secondary),
+                _ => PALETTE.get(index).copied().map(Selection::Color),
+            },
         }
     }
 }
@@ -125,8 +131,8 @@ pub fn hit_test(stage: WheelStage, dx: f32, dy: f32) -> Option<usize> {
 pub fn colors(primary: Color, secondary: Color) -> [Color; COLOR_COUNT] {
     let mut result = [primary; COLOR_COUNT];
     result[..PALETTE.len()].copy_from_slice(&PALETTE);
-    result[12] = primary;
-    result[13] = secondary;
+    result[PRIMARY_SLOT] = primary;
+    result[SECONDARY_SLOT] = secondary;
     result
 }
 
@@ -329,7 +335,11 @@ impl Renderer {
                 }
                 WheelStage::Colors => {
                     let step = TAU / COLOR_COUNT as f32;
-                    let current = 12;
+                    let current = if state.secondary_active {
+                        SECONDARY_SLOT
+                    } else {
+                        PRIMARY_SLOT
+                    };
                     for (index, color) in colors(state.primary, state.secondary)
                         .into_iter()
                         .enumerate()
@@ -376,7 +386,7 @@ impl Renderer {
             }
             WheelStage::Colors => {
                 let step = TAU / COLOR_COUNT as f32;
-                for (index, label) in [(12, "P"), (13, "S")] {
+                for (index, label) in [(PRIMARY_SLOT, "P"), (SECONDARY_SLOT, "S")] {
                     let angle = -FRAC_PI_2 + index as f32 * step;
                     let color = colors(state.primary, state.secondary)[index];
                     let brightness =
@@ -403,6 +413,8 @@ impl Renderer {
                 (WheelStage::Actions, Some(1)) => "Clear",
                 (WheelStage::Actions, Some(2)) => "Eraser",
                 (WheelStage::Actions, Some(3)) => "Colors",
+                (WheelStage::Colors, Some(PRIMARY_SLOT)) => "Primary",
+                (WheelStage::Colors, Some(SECONDARY_SLOT)) => "Secondary",
                 (WheelStage::Colors, Some(_)) => "Color",
                 _ => "Cancel",
             }
@@ -747,9 +759,14 @@ fn action_icons(pixels: &mut PixmapMut<'_>, state: &WheelState, transform: Trans
     for (x, y) in [(153.0, 49.0), (183.0, 48.0), (184.0, 74.0), (152.0, 76.0)] {
         circle(pixels, x, y, 1.5, object_color, 255, transform);
     }
-    circle(pixels, 175.0, 253.0, 10.0, state.secondary, 255, transform);
+    let (active, alternate) = if state.secondary_active {
+        (state.secondary, state.primary)
+    } else {
+        (state.primary, state.secondary)
+    };
+    circle(pixels, 175.0, 253.0, 10.0, alternate, 255, transform);
     circle(pixels, 161.0, 246.0, 10.0, TEXT, 255, transform);
-    circle(pixels, 161.0, 246.0, 8.5, state.primary, 255, transform);
+    circle(pixels, 161.0, 246.0, 8.5, active, 255, transform);
 }
 
 fn native_error(message: &str) -> String {
@@ -827,6 +844,7 @@ mod tests {
             back_available: false,
             primary: Color::rgb(99, 102, 241),
             secondary: Color::rgb(244, 63, 94),
+            secondary_active: false,
             interactive: false,
             tool: Tool::Pen,
         }
@@ -948,7 +966,11 @@ mod tests {
             let angle = -FRAC_PI_2 + index as f32 * TAU / COLOR_COUNT as f32;
             assert_eq!(
                 state.selection_at(angle.cos() * 100.0, angle.sin() * 100.0),
-                Some(Selection::Color(color))
+                Some(match index {
+                    PRIMARY_SLOT => Selection::Primary,
+                    SECONDARY_SLOT => Selection::Secondary,
+                    _ => Selection::Color(color),
+                })
             );
         }
         state.back_available = true;
@@ -959,6 +981,75 @@ mod tests {
             None
         );
         assert_eq!(state.selection_at(0.0, -200.0), None);
+    }
+
+    #[test]
+    fn saved_color_slots_keep_their_identity_when_both_colors_match_a_preset() {
+        let mut state = state();
+        state.stage = WheelStage::Colors;
+        state.primary = PALETTE[0];
+        state.secondary = PALETTE[0];
+        for secondary_active in [false, true] {
+            state.secondary_active = secondary_active;
+            for (index, selection) in [
+                (0, Selection::Color(PALETTE[0])),
+                (PRIMARY_SLOT, Selection::Primary),
+                (SECONDARY_SLOT, Selection::Secondary),
+            ] {
+                let angle = -FRAC_PI_2 + index as f32 * TAU / COLOR_COUNT as f32;
+                assert_eq!(
+                    state.selection_at(angle.cos() * 100.0, angle.sin() * 100.0),
+                    Some(selection)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn hidden_native_renderer_uses_the_active_slot_for_icon_and_sector_highlight() {
+        let window = HiddenWindow::new();
+        let mut renderer = unsafe { Renderer::new(window.window, 168, 168, 1.0) }.unwrap();
+        let mut state = state();
+        state.hover = None;
+        for secondary_active in [false, true] {
+            state.secondary_active = secondary_active;
+            renderer.render(&state).unwrap();
+            let (active, alternate) = if secondary_active {
+                (state.secondary, state.primary)
+            } else {
+                (state.primary, state.secondary)
+            };
+            assert_eq!(
+                pixel(&renderer, 161, 246),
+                [active.b, active.g, active.r, 255]
+            );
+            assert_eq!(
+                pixel(&renderer, 175, 253),
+                [alternate.b, alternate.g, alternate.r, 255]
+            );
+        }
+        state.stage = WheelStage::Colors;
+        // A dark fill isolates the light selection outline from both swatches.
+        state.primary = PALETTE[1];
+        state.secondary = PALETTE[1];
+        let mut borders = [[0_u32; 2]; 2];
+        for (pass, secondary_active) in [false, true].into_iter().enumerate() {
+            state.secondary_active = secondary_active;
+            renderer.render(&state).unwrap();
+            for (sample, slot) in [PRIMARY_SLOT, SECONDARY_SLOT].into_iter().enumerate() {
+                let angle = -FRAC_PI_2 + slot as f32 * TAU / COLOR_COUNT as f32;
+                for offset in -2..=2 {
+                    let radius = COLOR_RADIUS + offset as f32;
+                    let x = (CENTER + radius * angle.cos()).floor() as usize;
+                    let y = (CENTER + radius * angle.sin()).floor() as usize;
+                    let color = pixel(&renderer, x, y);
+                    borders[pass][sample] += color[..3].iter().map(|&c| u32::from(c)).sum::<u32>();
+                }
+            }
+        }
+        assert!(borders[0][0] > borders[1][0]);
+        assert!(borders[1][1] > borders[0][1]);
+        assert_eq!(unsafe { IsWindowVisible(window.window) }, 0);
     }
 
     #[test]

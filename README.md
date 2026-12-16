@@ -20,7 +20,7 @@ Study Pen runs on 64-bit Windows 10 and 11. It needs no installer or administrat
 - Use the combined **Mouse/Pen** button to switch between drawing and desktop interaction. Enable **Separate Mouse and Pen** in **Settings → Toolbar** for individual buttons. Undo restores the last drawing, erasing, or clearing action.
 - A native fountain nib marks the pen tip. Very fast pointer movement briefly enlarges it to help you locate it.
 - Use the regular eraser for part of a line and the object eraser for the whole stroke. Hold the eraser shortcut and move the mouse up or down to change its size.
-- Pick colors with the swatches or enter HEX or RGB values. Assign a shortcut to swap between your two saved colors.
+- Click **Primary** or **Secondary** in the color panel to choose the current ink for the pen, shapes and fill. Swatches and HEX or RGB values edit the active slot. The color shortcut switches slots while keeping both saved color values in place.
 - Open **Settings → Shortcuts** to customize keys and bind the optional radial menu. You can hide or restore the toolbar from the system tray.
 - In **Settings → Toolbar**, choose **Liquid Glass** or the blue **Liquid Air** theme, show tool names, and drag tools to add, remove or reorder them. The last controls stay **Settings → Hide toolbar (optional) → Quit Study Pen**. **Reset toolbar** restores the default tools and order.
 - Add **Shapes**, **Fill shapes** and **Ruler** from the toolbar editor. Draw rectangles, ellipses, lines, arrows or triangles; fill closed shapes with your selected color; or draw straight pen strokes along the ruler.
@@ -33,7 +33,7 @@ Study Pen runs on 64-bit Windows 10 and 11. It needs no installer or administrat
 | Object eraser | Ctrl + Alt + Shift + F3 |
 | Undo | Ctrl + Alt + Shift + F4 |
 | Eraser | Ctrl + Alt + Shift + F5 |
-| Swap colors | Ctrl + Alt + Shift + F6 |
+| Switch active color | Ctrl + Alt + Shift + F6 |
 | Show or hide toolbar | Ctrl + Alt + Shift + F7 |
 | Exit | Ctrl + Alt + Shift + F8 |
 

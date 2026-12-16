@@ -1,4 +1,7 @@
-use crate::toolbar_preferences::{self, ToolbarButton, ToolbarTheme};
+use crate::{
+    ink::Color,
+    toolbar_preferences::{self, ToolbarButton, ToolbarTheme},
+};
 use serde::{Deserialize, Deserializer, Serialize};
 use std::{
     cell::RefCell,
@@ -15,6 +18,8 @@ const MAX_SETTINGS_BYTES: u64 = 64 * 1024;
 const PORTABLE_SETTINGS_NAME: &str = "study-pen.settings.json";
 const HOTKEY_DEFAULT_REVISION: u32 = 1;
 const MISSING_HOTKEY: Hotkey = Hotkey::new(0, u32::MAX);
+const DEFAULT_PRIMARY_COLOR: Color = Color::rgb(99, 102, 241);
+const DEFAULT_SECONDARY_COLOR: Color = Color::rgb(244, 63, 94);
 static TEMPORARY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -211,6 +216,8 @@ impl Hotkey {
 pub struct Settings {
     pub primary_color: String,
     pub secondary_color: String,
+    #[serde(deserialize_with = "deserialize_bool_or_false")]
+    pub secondary_active: bool,
     pub pen_width: f32,
     pub eraser_diameter: f32,
     #[serde(deserialize_with = "deserialize_hotkeys")]
@@ -260,6 +267,14 @@ fn legacy_hotkeys() -> [Hotkey; 8] {
     (*b"DCOZEXHQ").map(|key| Hotkey::new(3, key as u32))
 }
 
+fn deserialize_bool_or_false<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value.as_bool().unwrap_or(false))
+}
+
 fn deserialize_hotkeys<'de, D>(deserializer: D) -> Result<[Hotkey; 9], D::Error>
 where
     D: Deserializer<'de>,
@@ -283,8 +298,9 @@ where
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            primary_color: "#6366F1".into(),
-            secondary_color: "#F43F5E".into(),
+            primary_color: DEFAULT_PRIMARY_COLOR.to_hex(),
+            secondary_color: DEFAULT_SECONDARY_COLOR.to_hex(),
+            secondary_active: false,
             pen_width: 3.0,
             eraser_diameter: 36.0,
             hotkeys: default_hotkeys(),
@@ -306,6 +322,24 @@ impl Default for Settings {
 }
 
 impl Settings {
+    pub fn active_color(&self) -> Color {
+        let (value, fallback) = if self.secondary_active {
+            (&self.secondary_color, DEFAULT_SECONDARY_COLOR)
+        } else {
+            (&self.primary_color, DEFAULT_PRIMARY_COLOR)
+        };
+        Color::from_hex(value).unwrap_or(fallback)
+    }
+
+    pub fn set_active_color(&mut self, color: Color) {
+        let value = if self.secondary_active {
+            &mut self.secondary_color
+        } else {
+            &mut self.primary_color
+        };
+        *value = color.to_hex();
+    }
+
     /// Binds storage to the running app, preferring a sidecar beside its executable.
     /// Filesystem tests use `load_from_paths` so test executables never gain sidecars.
     #[cfg(not(test))]
@@ -826,6 +860,7 @@ mod tests {
     fn missing_fields_in_old_settings_get_defaults() {
         let settings: Settings = serde_json::from_str(r##"{"primary_color":"#102030"}"##).unwrap();
         assert_eq!(settings.primary_color, "#102030");
+        assert!(!settings.secondary_active);
         assert_eq!(settings.hotkeys, Settings::default().hotkeys);
         assert_eq!(settings.hotkey_default_revision, 0);
         assert!(settings.check_for_updates);
@@ -834,6 +869,89 @@ mod tests {
         assert!(!settings.toolbar_labels);
         assert!(!settings.separate_pointer_tools);
         assert_eq!(settings.toolbar_buttons, ToolbarButton::DEFAULT);
+    }
+
+    #[test]
+    fn malformed_active_color_slots_preserve_saved_colors_and_other_preferences() {
+        for value in [
+            serde_json::Value::Null,
+            serde_json::json!("true"),
+            serde_json::json!(0),
+            serde_json::json!(1),
+            serde_json::json!([]),
+            serde_json::json!({}),
+        ] {
+            let settings: Settings = serde_json::from_value(serde_json::json!({
+                "primary_color": "#123456",
+                "secondary_color": "#ABCDEF",
+                "secondary_active": value,
+                "pen_width": 8.0,
+                "check_for_updates": false,
+            }))
+            .unwrap();
+            assert!(!settings.secondary_active);
+            assert_eq!(settings.primary_color, "#123456");
+            assert_eq!(settings.secondary_color, "#ABCDEF");
+            assert_eq!(settings.pen_width, 8.0);
+            assert!(!settings.check_for_updates);
+        }
+    }
+
+    #[test]
+    fn active_color_slot_round_trips_without_swapping_saved_colors() {
+        let directory = TestDirectory::new();
+        let portable = directory.portable();
+        let mut settings = Settings::load_from_paths(portable.clone(), None);
+        assert!(!settings.secondary_active);
+        settings.primary_color = "#102030".into();
+        settings.secondary_color = "#708090".into();
+        for secondary_active in [true, false] {
+            settings.secondary_active = secondary_active;
+            settings.save().unwrap();
+            let reloaded = Settings::load_from_paths(portable.clone(), None);
+            assert_eq!(reloaded.secondary_active, secondary_active);
+            assert_eq!(reloaded.primary_color, "#102030");
+            assert_eq!(reloaded.secondary_color, "#708090");
+            let saved: serde_json::Value =
+                serde_json::from_slice(&fs::read(&portable).unwrap()).unwrap();
+            assert_eq!(saved["secondary_active"], secondary_active);
+        }
+    }
+
+    #[test]
+    fn active_color_edits_only_its_slot_and_toggling_preserves_both_colors() {
+        let mut settings = Settings {
+            primary_color: "#102030".into(),
+            secondary_color: "#708090".into(),
+            ..Settings::default()
+        };
+        assert_eq!(settings.active_color(), Color::rgb(16, 32, 48));
+        settings.set_active_color(Color::rgb(1, 2, 3));
+        assert_eq!(settings.primary_color, "#010203");
+        assert_eq!(settings.secondary_color, "#708090");
+        settings.secondary_active = true;
+        assert_eq!(settings.active_color(), Color::rgb(112, 128, 144));
+        settings.set_active_color(Color::rgb(171, 205, 239));
+        assert_eq!(settings.primary_color, "#010203");
+        assert_eq!(settings.secondary_color, "#ABCDEF");
+        settings.secondary_active = false;
+        assert_eq!(settings.active_color(), Color::rgb(1, 2, 3));
+        assert_eq!(settings.primary_color, "#010203");
+        assert_eq!(settings.secondary_color, "#ABCDEF");
+    }
+
+    #[test]
+    fn invalid_active_colors_read_as_their_slot_defaults_without_mutating_storage() {
+        let mut settings = Settings {
+            primary_color: "invalid primary".into(),
+            secondary_color: "invalid secondary".into(),
+            ..Settings::default()
+        };
+        assert_eq!(settings.active_color(), DEFAULT_PRIMARY_COLOR);
+        settings.secondary_active = true;
+        assert_eq!(settings.active_color(), DEFAULT_SECONDARY_COLOR);
+        assert_eq!(settings.primary_color, "invalid primary");
+        assert_eq!(settings.secondary_color, "invalid secondary");
     }
 
     #[test]
@@ -1255,6 +1373,7 @@ mod tests {
         let mut settings = Settings::load_from_paths(portable.clone(), Some(fallback.clone()));
         settings.primary_color = "#102030".into();
         settings.secondary_color = "#708090".into();
+        settings.secondary_active = true;
         settings.pen_width = 9.0;
         settings.eraser_diameter = 84.0;
         settings.hotkeys[0] = Hotkey::new(4, 0x7a);
@@ -1284,6 +1403,7 @@ mod tests {
         let reloaded = Settings::load_from_paths(portable.clone(), Some(fallback));
         assert_eq!(reloaded.primary_color, "#203040");
         assert_eq!(reloaded.secondary_color, "#708090");
+        assert!(reloaded.secondary_active);
         assert_eq!(reloaded.pen_width, 9.0);
         assert_eq!(reloaded.eraser_diameter, 84.0);
         assert_eq!(reloaded.hotkeys, settings.hotkeys);
